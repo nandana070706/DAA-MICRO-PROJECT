@@ -1,0 +1,258 @@
+import java.util.*;
+
+public class SmartTrafficManagement {
+
+    static final int INF = Integer.MAX_VALUE / 2;
+
+    static void box(String title) {
+        int w = 52;
+        System.out.println("\n+" + "=".repeat(w) + "+");
+        int pad = (w - title.length()) / 2;
+        System.out.println("|" + " ".repeat(pad) + title + " ".repeat(w - pad - title.length()) + "|");
+        System.out.println("+" + "=".repeat(w) + "+");
+    }
+
+    static void section(String title) {
+        System.out.println("\n--- " + title + " ---");
+    }
+
+    static void printPath(List<Integer> path, int cost, String tag) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < path.size(); i++) {
+            sb.append(path.get(i));
+            if (i < path.size() - 1) sb.append(" -> ");
+        }
+        System.out.println("  " + tag + " " + sb + "  cost: " + cost);
+    }
+
+    static class Graph {
+        int V;
+        List<int[]>[] adjList;
+
+        @SuppressWarnings("unchecked")
+        Graph(int v) {
+            this.V = v;
+            adjList = new ArrayList[v];
+            for (int i = 0; i < v; i++) adjList[i] = new ArrayList<>();
+        }
+
+        void addEdge(int u, int v, int weight) {
+            adjList[u].add(new int[]{v, weight});
+            adjList[v].add(new int[]{u, weight});
+        }
+
+        void updateEdge(int u, int v, int newWeight) {
+            for (int[] e : adjList[u]) if (e[0] == v) { e[1] = newWeight; break; }
+            for (int[] e : adjList[v]) if (e[0] == u) { e[1] = newWeight; break; }
+            System.out.println("  Traffic update: Road " + u + " <-> " + v + " new weight = " + newWeight);
+        }
+
+        void printGraph() {
+            System.out.println("  Node  Neighbors (node, cost)");
+            System.out.println("  " + "-".repeat(36));
+            for (int i = 0; i < V; i++) {
+                StringBuilder sb = new StringBuilder("  [" + i + "]  ");
+                for (int[] e : adjList[i])
+                    sb.append(e[0]).append("(").append(e[1]).append(")  ");
+                System.out.println(sb);
+            }
+        }
+    }
+
+    static int[] dijkstra(Graph g, int src, int[] parent) {
+        int[] dist = new int[g.V];
+        Arrays.fill(dist, INF);
+        Arrays.fill(parent, -1);
+        dist[src] = 0;
+
+        PriorityQueue<int[]> pq = new PriorityQueue<>(Comparator.comparingInt(a -> a[0]));
+        pq.offer(new int[]{0, src});
+
+        while (!pq.isEmpty()) {
+            int[] curr = pq.poll();
+            int d = curr[0], u = curr[1];
+            if (d > dist[u]) continue;
+            for (int[] edge : g.adjList[u]) {
+                int v = edge[0], w = edge[1];
+                if (dist[u] + w < dist[v]) {
+                    dist[v] = dist[u] + w;
+                    parent[v] = u;
+                    pq.offer(new int[]{dist[v], v});
+                }
+            }
+        }
+        return dist;
+    }
+
+    static List<Integer> getPath(int[] parent, int dest) {
+        List<Integer> path = new ArrayList<>();
+        for (int v = dest; v != -1; v = parent[v]) path.add(0, v);
+        return path;
+    }
+
+    static void alternativeRoutes(Graph g, int src, int dest) {
+        section("Alternative Routes");
+
+        int[] p1 = new int[g.V];
+        int[] d1 = dijkstra(g, src, p1);
+        printPath(getPath(p1, dest), d1[dest], "[Route 1 - Shortest]");
+
+        if (getPath(p1, dest).size() >= 2) {
+            List<Integer> path1 = getPath(p1, dest);
+            int u = path1.get(0), v = path1.get(1);
+            int saved = -1;
+            for (int[] e : g.adjList[u]) if (e[0] == v) { saved = e[1]; e[1] = INF; break; }
+            for (int[] e : g.adjList[v]) if (e[0] == u) { e[1] = INF; break; }
+
+            int[] p2 = new int[g.V];
+            int[] d2 = dijkstra(g, src, p2);
+            List<Integer> path2 = getPath(p2, dest);
+            if (d2[dest] >= INF)
+                System.out.println("  [Route 2 - Alternate]  No alternate path found");
+            else
+                printPath(path2, d2[dest], "[Route 2 - Alternate]");
+
+            for (int[] e : g.adjList[u]) if (e[0] == v) { e[1] = saved; break; }
+            for (int[] e : g.adjList[v]) if (e[0] == u) { e[1] = saved; break; }
+        }
+    }
+
+    static int[][][] floydWarshallWithNext(Graph g) {
+        int V = g.V;
+        int[][] dist = new int[V][V];
+        int[][] next = new int[V][V];
+
+        for (int i = 0; i < V; i++) {
+            Arrays.fill(dist[i], INF);
+            Arrays.fill(next[i], -1);
+            dist[i][i] = 0;
+            next[i][i] = i;
+        }
+        for (int u = 0; u < V; u++)
+            for (int[] edge : g.adjList[u]) {
+                int v = edge[0], w = edge[1];
+                if (w < dist[u][v]) { dist[u][v] = w; next[u][v] = v; }
+            }
+        for (int k = 0; k < V; k++)
+            for (int i = 0; i < V; i++)
+                for (int j = 0; j < V; j++)
+                    if (dist[i][k] < INF && dist[k][j] < INF &&
+                        dist[i][k] + dist[k][j] < dist[i][j]) {
+                        dist[i][j] = dist[i][k] + dist[k][j];
+                        next[i][j] = next[i][k];
+                    }
+        return new int[][][]{dist, next};
+    }
+
+    static List<Integer> fwPath(int[][] next, int u, int v) {
+        if (next[u][v] == -1) return Collections.emptyList();
+        List<Integer> path = new ArrayList<>();
+        path.add(u);
+        int maxSteps = next.length + 1, steps = 0;
+        while (u != v) {
+            u = next[u][v];
+            path.add(u);
+            if (++steps > maxSteps) { path.add(-1); break; }
+        }
+        return path;
+    }
+
+    static void comparePerformance() {
+        section("Performance Analysis: Dijkstra vs Floyd-Warshall");
+        System.out.printf("  %-8s  %-20s %-20s%n", "Nodes", "Dijkstra (ms)", "Floyd-Warshall (ms)");
+        System.out.println("  " + "-".repeat(50));
+
+        int[] sizes = {10, 50, 100, 200};
+        for (int n : sizes) {
+            Graph g = new Graph(n);
+            Random rand = new Random(42);
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                    if (rand.nextDouble() < 0.3) g.addEdge(i, j, rand.nextInt(50) + 1);
+
+            long t1 = System.nanoTime();
+            for (int src = 0; src < n; src++) dijkstra(g, src, new int[n]);
+            long dTime = (System.nanoTime() - t1) / 1_000_000;
+
+            long t2 = System.nanoTime();
+            floydWarshallWithNext(g);
+            long fTime = (System.nanoTime() - t2) / 1_000_000;
+
+            System.out.printf("  %-8d  %-20d %-20d%n", n, dTime, fTime);
+        }
+    }
+
+    static void dynamicTrafficDemo(Graph g, int src, int dest) {
+        section("Dynamic Traffic Conditions");
+
+        int[] parent = new int[g.V];
+        int[] dist = dijkstra(g, src, parent);
+        System.out.print("  Before update  ");
+        printPath(getPath(parent, dest), dist[dest], "");
+
+        g.updateEdge(0, 1, 50);
+
+        dist = dijkstra(g, src, parent);
+        System.out.print("  After  update  ");
+        printPath(getPath(parent, dest), dist[dest], "");
+    }
+
+    public static void main(String[] args) {
+
+        Graph city = new Graph(6);
+        city.addEdge(0, 1, 4);
+        city.addEdge(0, 3, 2);
+        city.addEdge(1, 2, 3);
+        city.addEdge(1, 4, 6);
+        city.addEdge(2, 5, 1);
+        city.addEdge(3, 4, 5);
+        city.addEdge(4, 5, 2);
+
+        int source = 0, destination = 5;
+
+        box("SMART TRAFFIC MANAGEMENT SYSTEM");
+
+        section("City Road Network (6 nodes, 7 edges)");
+        city.printGraph();
+
+        section("Dijkstra's Algorithm | O((V+E) log V)");
+        int[] parent = new int[city.V];
+        int[] dist = dijkstra(city, source, parent);
+        System.out.println("  Distances from node " + source + ":");
+        for (int i = 0; i < city.V; i++)
+            System.out.println("    Node " + i + "  ->  " + (dist[i] >= INF ? "INF" : dist[i]));
+        System.out.println();
+        printPath(getPath(parent, destination), dist[destination],
+                  "[" + source + " -> " + destination + "]");
+
+        section("Floyd-Warshall Algorithm | O(V^3)");
+        int[][][] result = floydWarshallWithNext(city);
+        int[][] fw   = result[0];
+        int[][] next = result[1];
+        int V = city.V;
+
+        System.out.print("       ");
+        for (int i = 0; i < V; i++) System.out.printf("%5d", i);
+        System.out.println();
+        System.out.println("       " + "-".repeat(V * 5));
+        for (int i = 0; i < V; i++) {
+            System.out.printf("  [%2d] ", i);
+            for (int j = 0; j < V; j++)
+                System.out.printf("%5s", fw[i][j] >= INF ? "INF" : fw[i][j]);
+            System.out.println();
+        }
+        System.out.println();
+        printPath(fwPath(next, source, destination), fw[source][destination],
+                  "[" + source + " -> " + destination + " FW]");
+
+        alternativeRoutes(city, source, destination);
+        dynamicTrafficDemo(city, source, destination);
+        comparePerformance();
+
+        box("COMPLEXITY ANALYSIS SUMMARY");
+        System.out.println("  Dijkstra  -> Time: O((V+E) log V)  Space: O(V)");
+        System.out.println("              Best for: single-source, sparse graphs\n");
+        System.out.println("  Floyd-W   -> Time: O(V^3)           Space: O(V^2)");
+        System.out.println("              Best for: all-pairs, dense/small graphs");
+    }
+}
